@@ -1,277 +1,195 @@
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native'
-import { useEffect, useState } from 'react'
+import { View, Text, ScrollView, StyleSheet, RefreshControl, Pressable } from 'react-native'
 import { router } from 'expo-router'
-import { Settings } from 'lucide-react-native'
-import { Card } from '@/components/Card'
+import { CircleCheck } from 'lucide-react-native'
+import { theme } from '@/lib/theme'
+import { app, useApp } from '@/lib/store'
+import { formatCents, firstName, isOpen, shortDate, daysBetween } from '@/lib/ledger'
 import { StatCard } from '@/components/StatCard'
 import { SectionHeader } from '@/components/SectionHeader'
-import { StatusBadge } from '@/components/StatusBadge'
-import { EmptyState } from '@/components/EmptyState'
 import { FAB } from '@/components/FAB'
 import { LoanRow } from '@/components/LoanRow'
-import { store, currency, loanStatusLabel } from '@/lib/data'
-import type { Loan, Activity } from '@/types/app'
-import { theme } from '@/lib/theme'
+import { NeedCard } from '@/components/NeedCard'
+import { DemoBar } from '@/components/DemoBar'
+import { Avatar } from '@/components/Avatar'
+import { ErrorText } from '@/components/ui'
 
-export default function Dashboard() {
-  const [stats, setStats] = useState(store.getDashboardStats())
+function greeting() {
+  const h = new Date().getHours()
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+}
 
-  useEffect(() => {
-    setStats(store.getDashboardStats())
-  }, [])
+export default function Home() {
+  const { me, views, needs, totals, state, today, viewerId } = useApp()
+  const byId = new Map(views.map((v) => [v.loan.id, v]))
 
-  const activeLoans = stats.overdue.concat(stats.upcoming).filter(
-    (l) => l.status !== 'paid-in-full' && l.status !== 'cancelled',
-  )
+  const dueSoon = views
+    .filter((v) => isOpen(v.status) && v.loan.dueDate && v.loan.dueDate >= today && daysBetween(today, v.loan.dueDate) <= 7)
+    .sort((a, b) => (a.loan.dueDate! < b.loan.dueDate! ? -1 : 1))
+  const overdue = views.filter((v) => v.status === 'overdue')
+  const waiting = views.filter((v) => v.waitingOn === 'them')
+
+  const recent = (state.snapshot?.activity ?? [])
+    .slice()
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 5)
+  const nameFor = (id: string) =>
+    id === viewerId ? 'You' : state.snapshot?.members.find((m) => m.id === id)?.fullName ?? 'Someone'
+
+  const netLabel = totals.netCents > 0 ? 'You’re up' : totals.netCents < 0 ? 'You’re in the hole' : 'All square'
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled">
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.greeting}>Good morning.</Text>
-          <Text style={styles.title}>
-            Who’s in the hole?{' '}
-            <Text style={styles.titleAccent}>
-              {stats.net >= 0 ? 'You’re up' : 'You’re in the hole'}
-            </Text>
-          </Text>
+    <View style={styles.flex}>
+      <DemoBar />
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={state.loading && !!state.snapshot} onRefresh={() => app.refresh()} />}>
+        <Text style={styles.greeting}>
+          {greeting()}{me ? `, ${firstName(me.fullName)}` : ''}.
+        </Text>
+        <Text style={styles.title}>
+          Who’s in the hole? <Text style={styles.titleAccent}>{netLabel}.</Text>
+        </Text>
+        <ErrorText>{state.error}</ErrorText>
+
+        <View style={styles.statsRow}>
+          <StatCard
+            label="Owed to you"
+            value={formatCents(totals.owedToYouCents)}
+            subtitle={totals.pendingInCents ? `${formatCents(totals.pendingInCents)} to confirm` : `${overdue.filter((v) => v.role === 'lender').length} overdue`}
+            color={theme.colors.success}
+            softColor={theme.colors.successSoft}
+            style={styles.stat}
+          />
+          <StatCard
+            label="You owe"
+            value={formatCents(totals.youOweCents)}
+            subtitle={totals.pendingOutCents ? `${formatCents(totals.pendingOutCents)} awaiting OK` : `${overdue.filter((v) => v.role === 'borrower').length} overdue`}
+            color={theme.colors.amber}
+            softColor={theme.colors.amberSoft}
+            style={styles.stat}
+          />
         </View>
-        <TouchableOpacity onPress={() => router.push('/settings')} style={styles.settingsButton}>
-          <Settings size={22} color={theme.colors.inkSoft} />
-        </TouchableOpacity>
-      </View>
+        <View style={styles.netRow}>
+          <Text style={styles.netLabel}>Net</Text>
+          <Text style={[styles.netValue, { color: totals.netCents >= 0 ? theme.colors.success : theme.colors.red }]}>
+            {formatCents(totals.netCents, { sign: true })}
+          </Text>
+          <Text style={styles.netNote}>Counts confirmed payments only</Text>
+        </View>
 
-      <View style={styles.statsRow}>
-        <StatCard
-          label="Owed to you"
-          value={currency(stats.owedToMe)}
-          subtitle={`${stats.overdue.length} overdue`}
-          color={theme.colors.success}
-          softColor={theme.colors.successSoft}
-        />
-        <StatCard
-          label="You owe"
-          value={currency(stats.oweOthers)}
-          subtitle="Net position below"
-          color={theme.colors.amber}
-          softColor={theme.colors.amberSoft}
-        />
-        <StatCard
-          label="Net position"
-          value={currency(stats.net)}
-          subtitle={stats.net >= 0 ? 'Positive' : 'Negative'}
-          color={stats.net >= 0 ? theme.colors.success : theme.colors.red}
-          softColor={stats.net >= 0 ? theme.colors.successSoft : theme.colors.redSoft}
-        />
-      </View>
-
-      <View style={styles.section}>
-        <SectionHeader
-          title="Needs attention"
-          subtitle="Payments that require a nudge"
-        />
-        <View style={styles.attentionRow}>
-          {stats.overdue.length > 0 ? (
-            <View style={styles.attentionCard}>
-              <Text style={styles.attentionLabel}>Overdue</Text>
-              <Text style={styles.attentionValue}>{stats.overdue.length}</Text>
-              <Text style={styles.attentionNote}>
-                {currency(
-                  stats.overdue.reduce((sum, l) => sum + l.outstanding, 0),
-                )} outstanding
-              </Text>
+        <View style={styles.section}>
+          <SectionHeader
+            title="Needs you"
+            subtitle={needs.length ? `${needs.length} thing${needs.length === 1 ? '' : 's'} waiting on your answer` : undefined}
+          />
+          {needs.length ? (
+            needs.map((n) => <NeedCard key={n.key} need={n} view={byId.get(n.loanId)} />)
+          ) : (
+            <View style={styles.allClear}>
+              <CircleCheck size={20} color={theme.colors.success} />
+              <Text style={styles.allClearText}>Nothing waiting on you. Nice.</Text>
             </View>
-          ) : null}
-          {stats.upcoming.length > 0 ? (
-            <View style={styles.attentionCard}>
-              <Text style={styles.attentionLabel}>Upcoming</Text>
-              <Text style={styles.attentionValue}>{stats.upcoming.length}</Text>
-              <Text style={styles.attentionNote}>Due within 7 days</Text>
-            </View>
-          ) : null}
-          {stats.overdue.length === 0 && stats.upcoming.length === 0 && (
-            <EmptyState
-              icon={<View style={styles.emptyIcon} />}
-              title="All caught up"
-              subtitle="No upcoming or overdue payments right now."
-            />
           )}
         </View>
-      </View>
 
-      <View style={styles.section}>
-        <SectionHeader title="Active loans" subtitle={`${activeLoans.length} agreements`} />
-        {activeLoans.length > 0 ? (
-          <View style={styles.loanList}>
-            {activeLoans.map((loan) => (
-              <View key={loan.id}>
-                <LoanRow loan={loan} onPress={() => router.push(`/(tabs)/loan/${loan.id}`)} />
-              </View>
-            ))}
-          </View>
-        ) : (
-          <EmptyState
-            icon={<View style={styles.emptyIcon} />}
-            title="No active loans"
-            subtitle="Track your first tab with the button below."
-          />
-        )}
-      </View>
-
-      <View style={styles.section}>
-        <SectionHeader
-          title="Recent activity"
-          subtitle="The latest movement across your loans"
-        />
-        {stats.recentActivity.length > 0 ? (
-          <View style={styles.activityList}>
-            {stats.recentActivity.map((activity) => (
-              <ActivityRow key={activity.id} activity={activity} />
+        {overdue.length + dueSoon.length > 0 ? (
+          <View style={styles.section}>
+            <SectionHeader title="Coming due" subtitle="Overdue and due in the next 7 days" />
+            {[...overdue, ...dueSoon].map((v) => (
+              <LoanRow key={v.loan.id} view={v} onPress={() => router.push(`/loan/${v.loan.id}`)} />
             ))}
           </View>
         ) : null}
-      </View>
 
-      <FAB title="Track the tab" onPress={() => router.push('/(tabs)/loan-create')} />
-    </ScrollView>
-  )
-}
+        {waiting.length ? (
+          <View style={styles.section}>
+            <SectionHeader title="Waiting on others" subtitle="You’ve done your part" />
+            {waiting.map((v) => (
+              <Pressable key={v.loan.id} onPress={() => router.push(`/loan/${v.loan.id}`)} style={styles.waitRow} accessibilityRole="button">
+                <Avatar name={v.counterparty.name} size={30} />
+                <Text style={styles.waitText} numberOfLines={2}>{v.waitingLabel}</Text>
+                <Text style={styles.waitAmount}>{formatCents(v.amountCents)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
 
-function ActivityRow({ activity }: { activity: Activity }) {
-  const iconByType: Record<string, string> = {
-    loan_created: '📄',
-    payment_recorded: '💳',
-    loan_updated: '✏️',
-    reminder_sent: '🔔',
-    status_changed: '🚩',
-  }
-  return (
-    <View style={styles.activityItem}>
-      <View style={styles.activityIcon}>{iconByType[activity.type] ?? '•'}</View>
-      <View style={styles.activityBody}>
-        <Text style={styles.activityTitle}>{activity.title}</Text>
-        <Text style={styles.activitySubtitle}>
-          {activity.person ? activity.person + ' · ' : ''}
-          {new Date(activity.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-        </Text>
+        <View style={styles.section}>
+          <SectionHeader title="Recent activity" subtitle="Shared with the other person on each loan" />
+          {recent.length ? (
+            recent.map((a) => (
+              <Pressable key={a.id} onPress={() => router.push(`/loan/${a.loanId}`)} style={styles.actRow} accessibilityRole="button">
+                <Text style={styles.actText}>
+                  <Text style={styles.actWho}>{nameFor(a.actorId)}</Text> {a.detail}
+                </Text>
+                <Text style={styles.actWhen}>{shortDate(a.createdAt.slice(0, 10))}</Text>
+              </Pressable>
+            ))
+          ) : (
+            <Text style={styles.empty}>No activity yet. Add your first loan below.</Text>
+          )}
+        </View>
+      </ScrollView>
+      <View style={styles.fab}>
+        <FAB title="New loan" onPress={() => router.push('/loan/new')} />
       </View>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  content: {
-    padding: 16,
-    paddingBottom: 110,
-  },
-  header: {
+  flex: { flex: 1, backgroundColor: theme.colors.background },
+  container: { flex: 1 },
+  content: { padding: 16, paddingBottom: 110, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  greeting: { fontSize: 14, fontWeight: '700', color: theme.colors.inkSoft },
+  title: { fontSize: 24, fontWeight: '900', color: theme.colors.ink, marginTop: 4, marginBottom: 16, letterSpacing: -0.5 },
+  titleAccent: { color: theme.colors.primary },
+  statsRow: { flexDirection: 'row', gap: 10 },
+  stat: { flex: 1 },
+  netRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'baseline',
+    gap: 8,
+    marginTop: 10,
     marginBottom: 20,
+    paddingHorizontal: 4,
+    flexWrap: 'wrap',
   },
-  settingsButton: {
-    padding: 8,
-  },
-  greeting: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: theme.colors.inkSoft,
-  },
-  title: {
-    fontSize: 27,
-    fontWeight: '900',
-    color: theme.colors.ink,
-    letterSpacing: -0.8,
-    marginTop: 2,
-    lineHeight: 32,
-  },
-  titleAccent: {
-    color: theme.colors.primaryDark,
-  },
-  statsRow: {
-    gap: 10,
-    marginBottom: 24,
-  },
-  section: {
-    marginBottom: 24,
-  },
-  attentionRow: {
+  netLabel: { fontSize: 14, fontWeight: '700', color: theme.colors.inkSoft },
+  netValue: { fontSize: 18, fontWeight: '900' },
+  netNote: { fontSize: 12, color: theme.colors.inkMuted },
+  section: { marginBottom: 22 },
+  allClear: {
     flexDirection: 'row',
-    gap: 10,
-    marginBottom: 4,
-  },
-  attentionCard: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius,
-    padding: 14,
-    ...theme.shadow.soft,
-  },
-  attentionLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: theme.colors.inkMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  attentionValue: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: theme.colors.ink,
-    marginTop: 4,
-  },
-  attentionNote: {
-    fontSize: 12,
-    color: theme.colors.inkSoft,
-    marginTop: 2,
-  },
-  emptyIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#F0EBDD',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
+    gap: 10,
+    padding: 14,
+    backgroundColor: theme.colors.successSoft,
+    borderRadius: 14,
   },
-  loanList: { gap: 8 },
-  activityList: { gap: 8 },
-  activityItem: {
+  allClearText: { fontSize: 14, fontWeight: '700', color: theme.colors.success },
+  waitRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 10,
-    paddingHorizontal: 4,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.borderSoft,
   },
-  activityIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: theme.colors.surfaceSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
+  waitText: { flex: 1, fontSize: 14, color: theme.colors.ink },
+  waitAmount: { fontSize: 14, fontWeight: '800', color: theme.colors.inkSoft },
+  actRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderSoft,
   },
-  activityBody: { flex: 1 },
-  activityTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: theme.colors.ink,
-  },
-  activitySubtitle: {
-    fontSize: 12,
-    color: theme.colors.inkSoft,
-    marginTop: 2,
-  },
+  actText: { flex: 1, fontSize: 14, color: theme.colors.inkSoft, lineHeight: 20 },
+  actWho: { fontWeight: '800', color: theme.colors.ink },
+  actWhen: { fontSize: 12, color: theme.colors.inkMuted, marginTop: 2 },
+  empty: { fontSize: 14, color: theme.colors.inkSoft },
+  fab: { position: 'absolute', right: 16, bottom: 20 },
 })

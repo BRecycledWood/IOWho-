@@ -1,28 +1,32 @@
 import { View, Text, StyleSheet, ViewStyle } from 'react-native'
 import { theme } from '@/lib/theme'
+import { statusLabel } from '@/lib/ledger'
 import type { LoanStatus } from '@/types/app'
 
 const statusConfig: Record<LoanStatus, { color: string; soft: string }> = {
-  active: { color: '#1E7A46', soft: '#EEF7F2' },
-  'partially-paid': { color: '#B45309', soft: '#FDF3E2' },
-  'paid-in-full': { color: '#6B6358', soft: '#F0EBDD' },
-  overdue: { color: '#B3402E', soft: '#FBECE9' },
-  cancelled: { color: '#9A9285', soft: '#F0EBDD' },
-  disputed: { color: '#6B4E8B', soft: '#F3EEF7' },
+  pending: { color: theme.colors.primaryDark, soft: theme.colors.primarySoft },
+  declined: { color: theme.colors.inkSoft, soft: theme.colors.borderSoft },
+  cancelled: { color: theme.colors.inkMuted, soft: theme.colors.borderSoft },
+  active: { color: theme.colors.success, soft: theme.colors.successSoft },
+  'partially-paid': { color: theme.colors.success, soft: theme.colors.successSoft },
+  overdue: { color: theme.colors.red, soft: theme.colors.redSoft },
+  'paid-in-full': { color: theme.colors.inkSoft, soft: theme.colors.borderSoft },
+  forgiven: { color: theme.colors.inkSoft, soft: theme.colors.borderSoft },
 }
 
 interface StatusBadgeProps {
   status: LoanStatus
+  disputed?: boolean
   style?: ViewStyle
   small?: boolean
 }
 
-export function StatusBadge({ status, style, small = false }: StatusBadgeProps) {
-  const config = statusConfig[status]
+export function StatusBadge({ status, disputed, style, small = false }: StatusBadgeProps) {
+  const config = disputed ? { color: theme.colors.amber, soft: theme.colors.amberSoft } : statusConfig[status]
   return (
-    <View style={[styles.container, style, { backgroundColor: config.soft }]}>
+    <View style={[styles.container, { backgroundColor: config.soft }, style]}>
       <Text style={[styles.text, { color: config.color, fontSize: small ? 11 : 12 }]}>
-        {status.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')}
+        {disputed ? 'Disputed' : statusLabel(status)}
       </Text>
     </View>
   )
@@ -31,11 +35,9 @@ export function StatusBadge({ status, style, small = false }: StatusBadgeProps) 
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: 20,
-    alignItems: 'center',
+    alignSelf: 'flex-start',
   },
-  text: {
-    fontWeight: '700',
-  },
+  text: { fontWeight: '700' },
 })

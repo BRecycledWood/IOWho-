@@ -20,14 +20,13 @@ export function StatCard({
   style,
 }: StatCardProps) {
   return (
-    <Card style={[styles.card, style]} elevated padding={16}>
+    <Card style={[styles.card, { borderTopWidth: 4, borderTopColor: color }, style]} elevated padding={16}>
       <View style={styles.row}>
         <View style={styles.text}>
           <Text style={[styles.label, { color: theme.colors.inkSoft }]}>{label}</Text>
           <Text style={[styles.value, { color }]}>{value}</Text>
           {subtitle && <Text style={[styles.subtitle, { color: theme.colors.inkMuted }]}>{subtitle}</Text>}
         </View>
-        <View style={[styles.badge, { backgroundColor: softColor }]} />
       </View>
     </Card>
   )
@@ -47,7 +46,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   value: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '800',
     letterSpacing: -0.5,
     marginBottom: 2,

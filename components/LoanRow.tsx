@@ -1,48 +1,50 @@
-import { View, Text, TouchableOpacity, StyleSheet, ViewStyle } from 'react-native'
-import { format } from 'date-fns'
+import { View, Text, Pressable, StyleSheet } from 'react-native'
 import { theme } from '@/lib/theme'
 import { Avatar } from '@/components/Avatar'
 import { StatusBadge } from '@/components/StatusBadge'
-import { currency, directionColor, loanTypeLabel } from '@/lib/data'
-import type { Loan } from '@/types/app'
+import { directionLabel, formatCents, isOpen, shortDate, type LoanView } from '@/lib/ledger'
 
 interface LoanRowProps {
-  loan: Loan
+  view: LoanView
   onPress: () => void
 }
 
-export function LoanRow({ loan, onPress }: LoanRowProps) {
-  const isLent = loan.type === 'lent'
-  const pct = loan.amount ? Math.round((loan.repaid / loan.amount) * 100) : 0
-  const dueText = loan.dueDate ? `Due ${format(new Date(loan.dueDate), 'MMM d')}` : 'No due date'
+export function LoanRow({ view: v, onPress }: LoanRowProps) {
+  const isLender = v.role === 'lender'
+  const open = isOpen(v.status) || v.status === 'pending'
+  const amount = open ? v.outstandingCents : v.amountCents
+  const amountColor = !open ? theme.colors.inkMuted : isLender ? theme.colors.success : theme.colors.amber
+  const sub = v.loan.description ?? (v.loan.dueDate ? `Due ${shortDate(v.loan.dueDate)}` : 'No due date')
 
   return (
-    <TouchableOpacity
-      style={styles.container}
+    <Pressable
       onPress={onPress}
-      activeOpacity={0.85}>
-      <View style={styles.row}>
-        <Avatar name={loan.contactName} size={44} style={styles.avatar} />
-        <View style={styles.body}>
-          <View style={styles.headerRow}>
-            <Text style={styles.name}>{loan.contactName}</Text>
-            <Text style={[styles.chip, { backgroundColor: directionColor(loan.type) + '22' }]}>
-              {loanTypeLabel(loan.type)}
-            </Text>
-          </View>
-          <Text style={styles.subtitle}>{loan.description ?? dueText}</Text>
-          <View style={styles.footer}>
-            <Text style={styles.amount}>{isLent ? `+${currency(loan.outstanding)}` : `-${currency(loan.outstanding)}`}</Text>
-            <View style={styles.progress}>
-              <Text style={styles.progressText}>{pct}% repaid</Text>
-            </View>
-          </View>
+      style={({ pressed }) => [styles.container, pressed && styles.pressed]}
+      accessibilityRole="button"
+      accessibilityLabel={`${directionLabel(v)} ${formatCents(v.amountCents)}`}>
+      <Avatar name={v.counterparty.name} size={42} />
+      <View style={styles.body}>
+        <View style={styles.headerRow}>
+          <Text style={styles.name} numberOfLines={1}>{v.counterparty.name}</Text>
+          <Text style={[styles.amount, { color: amountColor }]}>
+            {open ? `${isLender ? '+' : '-'}${formatCents(amount)}` : formatCents(amount)}
+          </Text>
         </View>
-        <View style={styles.statusWrapper}>
-          <StatusBadge status={loan.status} />
+        <Text style={styles.subtitle} numberOfLines={1}>
+          {directionLabel(v)} · {sub}
+        </Text>
+        <View style={styles.footer}>
+          <StatusBadge status={v.status} disputed={v.loan.disputed} small />
+          {v.waitingOn === 'you' ? (
+            <Text style={[styles.waiting, styles.waitingYou]} numberOfLines={1}>● Your move</Text>
+          ) : v.waitingOn === 'them' ? (
+            <Text style={styles.waiting} numberOfLines={1}>Waiting on {v.counterparty.name.split(' ')[0]}</Text>
+          ) : open && v.amountCents ? (
+            <Text style={styles.waiting}>{v.progressPct}% repaid</Text>
+          ) : null}
         </View>
       </View>
-    </TouchableOpacity>
+    </Pressable>
   )
 }
 
@@ -51,54 +53,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 16,
-    backgroundColor: '#FFFFFF',
+    padding: 14,
+    backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.border,
     borderRadius: theme.radius,
     marginBottom: 10,
     ...theme.shadow.soft,
   },
-  row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { marginRight: -4 },
-  body: { flex: 1 },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  name: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: theme.colors.ink,
-  },
-  chip: {
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 12,
-    alignSelf: 'flex-start',
-  },
-  subtitle: {
-    fontSize: 13,
-    color: theme.colors.inkSoft,
-    marginBottom: 8,
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  amount: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: theme.colors.ink,
-  },
-  progress: { alignItems: 'flex-end' },
-  progressText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: theme.colors.inkMuted,
-  },
-  statusWrapper: { alignItems: 'flex-end' },
+  pressed: { opacity: 0.85 },
+  body: { flex: 1, minWidth: 0 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  name: { flex: 1, fontSize: 16, fontWeight: '800', color: theme.colors.ink },
+  amount: { fontSize: 16, fontWeight: '800' },
+  subtitle: { fontSize: 13, color: theme.colors.inkSoft, marginTop: 2, marginBottom: 8 },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  waiting: { fontSize: 12, fontWeight: '700', color: theme.colors.inkMuted, flexShrink: 1 },
+  waitingYou: { color: theme.colors.primary },
 })

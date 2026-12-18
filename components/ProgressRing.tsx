@@ -17,10 +17,11 @@ export function ProgressRing({
   label,
   style,
 }: ProgressRingProps) {
-  const radius = 34
+  const stroke = Math.max(8, Math.round(size / 12))
+  const radius = (size - stroke) / 2 - 2
   const circumference = 2 * Math.PI * radius
-  const offset = circumference - (value / 100) * circumference
   const pct = Math.max(0, Math.min(100, value))
+  const offset = circumference - (pct / 100) * circumference
 
   return (
     <View style={[styles.wrapper, { width: size, height: size }, style]}>
@@ -30,7 +31,7 @@ export function ProgressRing({
           cy={size / 2}
           r={radius}
           stroke="#EDE7D8"
-          strokeWidth={10}
+          strokeWidth={stroke}
           fill="none"
         />
         <Circle
@@ -38,14 +39,16 @@ export function ProgressRing({
           cy={size / 2}
           r={radius}
           stroke={color}
-          strokeWidth={10}
+          strokeWidth={stroke}
           fill="none"
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
+          rotation={-90}
+          origin={`${size / 2}, ${size / 2}`}
         />
       </Svg>
-      <View style={styles.center}>
+      <View style={[styles.center, { width: size, height: size }]}>
         {label && <Text style={styles.label}>{label}</Text>}
         <Text style={styles.percent}>{pct}%</Text>
       </View>
@@ -62,8 +65,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
-    width: 96,
-    height: 96,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,15 +1,24 @@
-import 'react-native-url-polyfill/auto';
-import { createClient } from '@supabase/supabase-js';
-import type { Database } from '@/types/supabase';
+import 'react-native-url-polyfill/auto'
+import { Platform } from 'react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL
+const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY
 
-// Only connect to Supabase when credentials are configured. When they aren't
-// (demo mode), `supabase` is still typed as a client but its methods are never
-// called — every Supabase code path is guarded by `hasSupabase` in lib/auth.ts.
-// This prevents the module from throwing "supabaseUrl is required" at load
-// time and crashing the whole app before anything renders.
-export const supabase = (supabaseUrl && supabaseAnonKey
-  ? createClient<Database>(supabaseUrl, supabaseAnonKey)
-  : null) as ReturnType<typeof createClient<Database>>;
+/** True when Supabase keys are set; otherwise the app runs in demo mode. */
+export const hasSupabase = Boolean(supabaseUrl && supabaseAnonKey)
+
+// Only connect when keys are configured, so demo mode never throws
+// "supabaseUrl is required" at load time. Every caller checks `hasSupabase`.
+export const supabase = (hasSupabase
+  ? createClient(supabaseUrl!, supabaseAnonKey!, {
+      auth: {
+        // Native keeps the session in AsyncStorage; web uses localStorage.
+        storage: Platform.OS === 'web' ? undefined : AsyncStorage,
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: Platform.OS === 'web',
+      },
+    })
+  : null) as SupabaseClient

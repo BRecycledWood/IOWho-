@@ -1,201 +1,111 @@
-import { View, Text, ScrollView, StyleSheet, TextInput, TouchableOpacity } from 'react-native'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { View, Text, StyleSheet, FlatList, TextInput } from 'react-native'
 import { router } from 'expo-router'
-import { Search, Plus } from 'lucide-react-native'
-import { Card } from '@/components/Card'
-import { SectionHeader } from '@/components/SectionHeader'
-import { StatusBadge } from '@/components/StatusBadge'
+import { FileText, Search } from 'lucide-react-native'
+import { theme } from '@/lib/theme'
+import { useApp } from '@/lib/store'
+import { isClosed } from '@/lib/ledger'
+import { LoanRow } from '@/components/LoanRow'
 import { EmptyState } from '@/components/EmptyState'
 import { FAB } from '@/components/FAB'
-import { Button } from '@/components/Button'
-import { LoanRow } from '@/components/LoanRow'
-import { store } from '@/lib/data'
-import type { LoanStatus, LoanType } from '@/types/app'
-import { theme } from '@/lib/theme'
+import { ChipGroup } from '@/components/ui'
+import { DemoBar } from '@/components/DemoBar'
 
-const STATUS_CHIPS: LoanStatus[] = [
-  'active',
-  'partially-paid',
-  'paid-in-full',
-  'overdue',
-  'cancelled',
-  'disputed',
+type Filter = 'open' | 'lent' | 'borrowed' | 'waiting' | 'closed'
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: 'open', label: 'Open' },
+  { value: 'lent', label: 'You lent' },
+  { value: 'borrowed', label: 'You borrowed' },
+  { value: 'waiting', label: 'Waiting' },
+  { value: 'closed', label: 'Closed' },
 ]
 
 export default function LoansScreen() {
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<LoanStatus | 'all'>('all')
-  const [typeFilter, setTypeFilter] = useState<LoanType | 'all'>('all')
+  const { views } = useApp()
+  const [filter, setFilter] = useState<Filter>('open')
+  const [query, setQuery] = useState('')
 
-  const loans = useMemo(() => {
-    return store.getLoans({
-      status: statusFilter === 'all' ? undefined : statusFilter,
-      type: typeFilter === 'all' ? undefined : typeFilter,
-      search: search || undefined,
-    })
-  }, [search, statusFilter, typeFilter])
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return views
+      .filter((v) => {
+        const closed = isClosed(v.status)
+        switch (filter) {
+          case 'open':
+            return !closed
+          case 'lent':
+            return !closed && v.role === 'lender'
+          case 'borrowed':
+            return !closed && v.role === 'borrower'
+          case 'waiting':
+            return v.waitingOn !== null
+          case 'closed':
+            return closed
+        }
+      })
+      .filter((v) => !q || v.counterparty.name.toLowerCase().includes(q) || (v.loan.description ?? '').toLowerCase().includes(q))
+      .sort((a, b) => {
+        // Your move first, then most recently changed.
+        const rank = (x: typeof a) => (x.waitingOn === 'you' ? 0 : 1)
+        return rank(a) - rank(b) || b.loan.updatedAt.localeCompare(a.loan.updatedAt)
+      })
+  }, [views, filter, query])
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Loans</Text>
-        <Button variant="ghost" title="New loan" onPress={() => router.push('/(tabs)/loan-create')} />
-      </View>
-
-      <View style={styles.searchBar}>
-        <Search size={20} color={theme.colors.inkMuted} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search people, loans, notes…"
-          placeholderTextColor={theme.colors.inkMuted}
-          value={search}
-          onChangeText={setSearch}
-        />
-      </View>
-
-      <View style={styles.filters}>
-        <Chip
-          selected={typeFilter === 'all'}
-          onPress={() => setTypeFilter('all')}
-        >
-          All types
-        </Chip>
-        <Chip
-          selected={typeFilter === 'lent'}
-          onPress={() => setTypeFilter('lent')}
-        >
-          I lent
-        </Chip>
-        <Chip
-          selected={typeFilter === 'borrowed'}
-          onPress={() => setTypeFilter('borrowed')}
-        >
-          I borrowed
-        </Chip>
-      </View>
-
-      <View style={styles.statusFilters}>
-        {STATUS_CHIPS.map((status) => (
-          <Chip
-            key={status}
-            selected={statusFilter === status}
-            onPress={() => setStatusFilter(status)}
-          >
-            {status.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')}
-          </Chip>
-        ))}
-      </View>
-
-      <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
-        {loans.length > 0 ? (
-          loans.map((loan) => (
-            <View key={loan.id}>
-              <LoanRow
-                loan={loan}
-                onPress={() => router.push(`/(tabs)/loan/${loan.id}`)}
+      <DemoBar />
+      <FlatList
+        data={list}
+        keyExtractor={(v) => v.loan.id}
+        contentContainerStyle={styles.content}
+        ListHeaderComponent={
+          <View>
+            <View style={styles.search}>
+              <Search size={18} color={theme.colors.inkMuted} />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search people or notes"
+                placeholderTextColor={theme.colors.inkMuted}
+                style={styles.searchInput}
+                accessibilityLabel="Search loans"
               />
             </View>
-          ))
-        ) : (
+            <ChipGroup options={FILTERS} value={filter} onChange={setFilter} style={styles.filters} />
+          </View>
+        }
+        renderItem={({ item }) => <LoanRow view={item} onPress={() => router.push(`/loan/${item.loan.id}`)} />}
+        ListEmptyComponent={
           <EmptyState
-            icon={<View style={styles.emptyIcon} />}
-            title="No loans found"
-            subtitle={
-              search || statusFilter !== 'all' || typeFilter !== 'all'
-                ? "Try adjusting your filters or search."
-                : "You haven't recorded any loans yet."
-            }
+            icon={<FileText size={44} color={theme.colors.inkMuted} />}
+            title={query ? 'No matches' : 'Nothing here'}
+            subtitle={query ? 'Try a different name.' : filter === 'closed' ? 'Paid, forgiven and withdrawn loans show up here.' : 'Tap New loan to track one.'}
           />
-        )}
-      </ScrollView>
-
-      <FAB title="New loan" onPress={() => router.push('/(tabs)/loan-create')} />
+        }
+      />
+      <View style={styles.fab}>
+        <FAB title="New loan" onPress={() => router.push('/loan/new')} />
+      </View>
     </View>
   )
 }
 
-function Chip({ children, selected, onPress }: { children: React.ReactNode; selected: boolean; onPress: () => void }) {
-  return (
-    <TouchableOpacity
-      style={[
-        styles.chip,
-        selected && { backgroundColor: theme.colors.primarySoft, borderColor: theme.colors.primary },
-      ]}
-      onPress={onPress}>
-      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{children}</Text>
-    </TouchableOpacity>
-  )
-}
-
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 16,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: theme.colors.ink,
-  },
-  searchBar: {
+  container: { flex: 1, backgroundColor: theme.colors.background },
+  content: { padding: 16, paddingBottom: 110, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  search: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-    gap: 10,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 16,
-    color: theme.colors.ink,
-  },
-  filters: {
-    flexDirection: 'row',
     gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  statusFilters: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-  },
-  list: { flex: 1 },
-  listContent: { padding: 16, paddingBottom: 110 },
-  emptyIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#F0EBDD',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
+    backgroundColor: theme.colors.surface,
     borderWidth: 1.5,
     borderColor: '#D8D2C4',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    marginBottom: 12,
   },
-  chipText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: theme.colors.inkSoft,
-  },
-  chipTextSelected: {
-    color: theme.colors.primaryDark,
-  },
+  searchInput: { flex: 1, paddingVertical: 12, fontSize: 15, color: theme.colors.ink },
+  filters: { marginBottom: 14 },
+  fab: { position: 'absolute', right: 16, bottom: 20 },
 })
