@@ -600,8 +600,14 @@ export function directionLabel(v: Pick<LoanView, 'role' | 'counterparty'>): stri
   return v.role === 'lender' ? `You lent ${them}` : `${them} lent you`
 }
 
-export function inviteUrl(token: string, base = 'https://iowho.app'): string {
-  return `${base}/invite/${token}`
+/** Invite link. On the web it uses the address the app is running on. */
+export function inviteUrl(token: string, base?: string): string {
+  const origin =
+    base ??
+    (typeof window !== 'undefined' && typeof window.location?.origin === 'string' && window.location.origin.startsWith('http')
+      ? window.location.origin
+      : 'https://iowho.howstud.io')
+  return `${origin}/invite/${token}`
 }
 
 export function newToken(): string {
